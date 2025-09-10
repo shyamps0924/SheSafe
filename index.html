@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SheSafe Dashboard</title>
+  <style>
+    body { font-family: "Segoe UI", sans-serif; background: #f4f4f9; margin: 0; padding: 20px; text-align: center; color: #333; }
+    h1 { font-size: 2rem; margin-bottom: 8px; }
+    .tabs { display: flex; justify-content: center; margin-bottom: 20px; flex-wrap: wrap; }
+    .tab { padding: 10px 20px; background: #fff; border: 1px solid #ccc; margin: 5px; cursor: pointer; border-radius: 8px; }
+    .tab.active { background: #eee; font-weight: bold; }
+    .card { background: #fff; max-width: 500px; margin: 0 auto; border-radius: 12px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); }
+    .status-row { display: flex; justify-content: space-between; margin: 10px 0; padding: 0 10px; }
+    .badge { padding: 4px 10px; border-radius: 20px; font-size: 12px; color: white; }
+    .connected { background: #28c76f; }
+    .disconnected { background: #ff5c75; }
+    .btn { margin-top: 20px; padding: 12px; width: 100%; background: linear-gradient(to right, #a855f7, #ec4899); color: white; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; }
+    .hidden { display: none; }
+    .contacts-list { list-style: none; padding: 0; text-align: left; }
+    .contacts-list li { margin: 10px 0; font-weight: 500; }
+    .sos-timer { font-size: 32px; font-weight: bold; margin-top: 20px; color: #d97706; }
+    .map-link { margin-top: 15px; display: block; font-size: 14px; color: blue; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <h1>SHESAFE</h1>
+  <h1>App Dashboard</h1>
+
+  <div class="tabs">
+    <div class="tab active" onclick="showTab('device')">⚡ Device</div>
+    <div class="tab" onclick="showTab('contacts')">👥 Contacts</div>
+    <div class="tab" onclick="showTab('sos')">🛡 SOS</div>
+  </div>
+
+  <!-- Device Tab -->
+  <div id="device" class="card">
+    <h2>SheSafe Bangle <span id="connStatus" class="badge disconnected">Disconnected</span></h2>
+    <div class="status-row"><span>🔵 Bluetooth</span><span id="btDot" style="color: gray;">●</span></div>
+    <div class="status-row"><span>🛡 Protection</span><span id="protectionStatus" style="color: gray;">Inactive</span></div>
+    <button class="btn" onclick="connectBluetooth()">🔗 Connect Bangle</button>
+  </div>
+
+  <!-- Contacts Tab -->
+  <div id="contacts" class="card hidden">
+    <h2>Emergency Contacts</h2>
+    <ul class="contacts-list">
+      <li> Dad - +91 9876543210 <span id="dadStatus"></span></li>
+      <li> Mom - +91 9123456789 <span id="momStatus"></span></li>
+      <li> Brother - +91 9988776655 <span id="broStatus"></span></li>
+    </ul>
+    <a id="mapLink" class="map-link" target="_blank"></a>
+  </div>
+
+  <!-- SOS Tab -->
+  <div id="sos" class="card hidden">
+    <h2>SOS Mode</h2>
+    <p>Simulating emergency alert in:</p>
+    <div class="sos-timer" id="sosTimer">5</div>
+  </div>
+
+  <script>
+    const tabs = ['device', 'contacts', 'sos'];
+    let characteristic;
+    let lastLocation = "";
+
+    function showTab(tabId) {
+      tabs.forEach(id => {
+        document.getElementById(id).classList.add('hidden');
+        document.querySelectorAll('.tab').forEach(tab => {
+          if (tab.textContent.toLowerCase().includes(tabId)) tab.classList.add('active');
+          else tab.classList.remove('active');
+        });
+      });
+      document.getElementById(tabId).classList.remove('hidden');
+    }
+
+    async function connectBluetooth() {
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ name: "SheSafe-Bangle" }],
+          optionalServices: ["12345678-1234-1234-1234-1234567890ab"]
+        });
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService("12345678-1234-1234-1234-1234567890ab");
+        characteristic = await service.getCharacteristic("87654321-4321-4321-4321-ba0987654321");
+
+        document.getElementById('connStatus').textContent = 'Connected';
+        document.getElementById('connStatus').className = 'badge connected';
+        document.getElementById('btDot').style.color = 'green';
+        document.getElementById('protectionStatus').textContent = 'Active';
+        document.getElementById('protectionStatus').style.color = 'green';
+
+        await characteristic.startNotifications();
+        characteristic.addEventListener('characteristicvaluechanged', e => {
+          const value = new TextDecoder().decode(e.target.value);
+          console.log("Got:", value);
+
+          if (value.includes("SOS_TRIGGERED")) {
+            const parts = value.split("GPS:");
+            if (parts[1]) {
+              lastLocation = parts[1].trim();
+            }
+            showTab('sos');
+            startSos();
+          }
+        });
+
+        device.ongattserverdisconnected = () => {
+          document.getElementById('connStatus').textContent = 'Disconnected';
+          document.getElementById('connStatus').className = 'badge disconnected';
+          document.getElementById('btDot').style.color = 'gray';
+          document.getElementById('protectionStatus').textContent = 'Inactive';
+          document.getElementById('protectionStatus').style.color = 'gray';
+        };
+      } catch (err) {
+        alert("Bluetooth connection failed: " + err);
+      }
+    }
+
+    function startSos() {
+      let count = 5;
+      const timer = setInterval(() => {
+        document.getElementById('sosTimer').textContent = count;
+        count--;
+        if (count < 0) {
+          clearInterval(timer);
+          showTab('contacts');
+          // Update contacts with sent status
+          document.getElementById('dadStatus').textContent = "✅ Sent";
+          document.getElementById('momStatus').textContent = "✅ Sent";
+          document.getElementById('broStatus').textContent = "✅ Sent";
+          // Show location link
+          if (lastLocation) {
+            document.getElementById('mapLink').textContent = "📍 View Live Location";
+            document.getElementById('mapLink').href = "https://maps.google.com/?q=" + lastLocation;
+          }
+          document.getElementById('sosTimer').textContent = 5;
+        }
+      }, 1000);
+    }
+  </script>
+</body>
+</html>
+
